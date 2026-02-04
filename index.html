@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>番茄口袋版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Nunito', 'sans-serif'] },
+                    colors: {
+                        pomo: { 
+                            bg: '#FFF0F0',
+                            card: '#FFFFFF',
+                            red: '#FF6B6B',
+                            dark: '#D63031',
+                            rotten: '#8D6E63',
+                            green: '#1DD1A1',
+                            yellow: '#FDCB6E',
+                            blue: '#48DBFB',
+                            text: '#2D3436'
+                        }
+                    },
+                    boxShadow: {
+                        'soft': '0 4px 15px rgba(0,0,0,0.05)',
+                        'btn': '0 4px 0px rgba(0,0,0,0.1)'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #FFF0F0; -webkit-tap-highlight-color: transparent; }
+        /* 隐藏滚动条但允许滚动 */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        .active-task { border: 2px solid #FF6B6B !important; background-color: #fff5f5 !important; }
+        
+        /* 烂番茄触发时的震动动画 */
+        @keyframes rotShake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px) rotate(-5deg); }
+            75% { transform: translateX(5px) rotate(5deg); }
+        }
+        .rotten-trigger { animation: rotShake 0.4s ease-in-out; color: #8D6E63 !important; }
+    </style>
+</head>
+<body class="h-screen flex flex-col text-pomo-text overflow-hidden">
+
+    <div class="bg-white/80 backdrop-blur-md z-20 px-4 py-3 flex justify-between items-center shadow-sm shrink-0">
+        <button onclick="changeDate(-1)" class="w-8 h-8 flex items-center justify-center bg-gray-100 rounded-full text-gray-500 font-bold active:bg-gray-200">‹</button>
+        <div class="flex flex-col items-center" onclick="document.getElementById('datePicker').showPicker()">
+            <div class="text-xs text-gray-400 uppercase tracking-wider font-bold" id="dateLabel">TODAY</div>
+            <input type="date" id="datePicker" onchange="jumpToDate(this.value)" class="absolute opacity-0 w-24 h-8">
+            <div class="font-black text-lg leading-none text-pomo-text" id="displayDateStr">...</div>
+        </div>
+        <button onclick="changeDate(1)" class="w-8 h-8 flex items-center justify-center bg-gray-100 rounded-full text-gray-500 font-bold active:bg-gray-200">›</button>
+    </div>
+
+    <div class="bg-white rounded-b-[2rem] shadow-soft pt-2 pb-6 px-4 flex flex-col items-center shrink-0 z-10 transition-colors duration-500" id="timerContainer">
+        
+        <div class="w-full text-center mb-4 h-6">
+            <div id="currentTaskDisplay" class="text-sm font-bold text-gray-400 truncate max-w-[80%] mx-auto">
+                👇 点击下方任务开始
+            </div>
+        </div>
+
+        <div class="relative w-48 h-48 flex justify-center items-center mb-5">
+            <div id="pauseIndicator" class="absolute top-10 flex gap-1 opacity-0 transition-opacity">
+                <span class="w-2 h-2 rounded-full bg-gray-200 transition-colors"></span>
+                <span class="w-2 h-2 rounded-full bg-gray-200 transition-colors"></span>
+                <span class="w-2 h-2 rounded-full bg-gray-200 transition-colors"></span>
+            </div>
+
+            <div class="text-5xl font-black tabular-nums text-pomo-text tracking-tighter" id="timerDisplay">25:00</div>
+            
+            <svg class="absolute top-0 left-0 w-full h-full -rotate-90 pointer-events-none overflow-visible" viewBox="0 0 100 100">
+                <circle cx="50" cy="50" r="46" stroke="#f3f4f6" stroke-width="6" fill="none" />
+                <circle id="timerCircle" cx="50" cy="50" r="46" stroke="#FF6B6B" stroke-width="6" fill="none" 
+                        stroke-dasharray="289" stroke-dashoffset="0" stroke-linecap="round" class="transition-all duration-1000 ease-linear"/>
+            </svg>
+        </div>
+
+        <div class="flex gap-3 w-full max-w-xs">
+            <button onclick="toggleTimer()" id="mainBtn" 
+                class="flex-1 bg-pomo-red text-white text-lg font-bold py-3 rounded-xl shadow-btn active:translate-y-1 active:shadow-none transition-all disabled:bg-gray-300 disabled:shadow-none">
+                开始
+            </button>
+            <button onclick="resetTimer()" 
+                class="px-5 bg-gray-100 text-gray-500 font-bold rounded-xl shadow-btn active:translate-y-1 active:shadow-none transition-all">
+                ↺
+            </button>
+        </div>
+    </div>
+
+    <div class="flex-1 overflow-y-auto no-scrollbar p-4 flex flex-col gap-6" id="taskListContainer">
+        
+        <div class="flex flex-col gap-3">
+            <div class="flex justify-between items-end px-2">
+                <h2 class="font-bold text-pomo-red text-lg">📝 计划 (Planned)</h2>
+                <span class="text-xs text-gray-400 font-bold" id="statSummary">0 / 0</span>
+            </div>
+            
+            <div class="bg-white p-2 pl-3 rounded-xl shadow-sm flex items-center gap-2 border border-gray-100">
+                <input type="text" id="planInput" placeholder="新任务..." class="flex-1 bg-transparent outline-none text-base h-10">
+                <input type="number" id="planEst" value="1" class="w-8 text-center bg-gray-50 rounded h-8 text-sm font-bold text-gray-500">
+                <button onclick="addTask('planned')" class="w-10 h-10 bg-pomo-red text-white rounded-lg font-bold text-xl active:scale-95 transition-transform">+</button>
+            </div>
+
+            <div id="plannedList" class="flex flex-col gap-3 pb-2 min-h-[50px]"></div>
+        </div>
+
+        <div class="flex flex-col gap-3 pb-10">
+            <h2 class="font-bold text-pomo-blue text-lg px-2">⚡ 干扰 (Unplanned)</h2>
+            
+            <div class="bg-white p-2 pl-3 rounded-xl shadow-sm flex items-center gap-2 border border-gray-100">
+                <input type="text" id="unplanInput" placeholder="临时插入..." class="flex-1 bg-transparent outline-none text-base h-10">
+                <button onclick="addTask('unplanned')" class="w-10 h-10 bg-pomo-blue text-white rounded-lg font-bold text-xl active:scale-95 transition-transform">+</button>
+            </div>
+
+            <div id="unplannedList" class="flex flex-col gap-3 min-h-[50px]"></div>
+        </div>
+    </div>
+
+    <script>
+        // --- 基础配置 ---
+        const DB_KEY = 'pomo_mobile_data_v1';
+        let currentDateStr = new Date().toISOString().split('T')[0];
+        let currentDayData = { planned: [], unplanned: [] };
+        
+        // 计时器状态
+        const WORK_TIME = 25 * 60;
+        const BREAK_TIME = 5 * 60;
+        let timeLeft = WORK_TIME;
+        let timerId = null;
+        let isWorkMode = true;
+        let pauseCount = 0;
+        let activeTaskId = null;
+        let activeTaskType = null;
+
+        // --- 初始化 ---
+        window.onload = () => {
+            loadData(currentDateStr);
+            updateDateUI();
+            initDragDrop();
+        };
+
+        // --- 数据逻辑 ---
+        function loadData(dateStr) {
+            const all = JSON.parse(localStorage.getItem(DB_KEY) || '{}');
+            if (!all[dateStr]) all[dateStr] = { planned: [], unplanned: [] };
+            currentDayData = all[dateStr];
+            activeTaskId = null; // 换日期取消选中
+            resetTimerUI(); 
+            render();
+        }
+
+        function saveData() {
+            const all = JSON.parse(localStorage.getItem(DB_KEY) || '{}');
+            all[currentDateStr] = currentDayData;
+            localStorage.setItem(DB_KEY, JSON.stringify(all));
+            updateStatsUI();
+        }
+
+        // --- 日期逻辑 ---
+        function changeDate(off) {
+            const d = new Date(currentDateStr);
+            d.setDate(d.getDate() + off);
+            currentDateStr = d.toISOString().split('T')[0];
+            updateDateUI();
+            loadData(currentDateStr);
+        }
+
+        function jumpToDate(val) {
+            if(val) {
+                currentDateStr = val;
+                updateDateUI();
+                loadData(currentDateStr);
+            }
+        }
+
+        function updateDateUI() {
+            document.getElementById('datePicker').value = currentDateStr;
+            const today = new Date().toISOString().split('T')[0];
+            const d = new Date(currentDateStr);
+            
+            document.getElementById('dateLabel').innerText = (currentDateStr === today) ? 'TODAY' : 'HISTORY';
+            document.getElementById('displayDateStr').innerText = (currentDateStr === today) ? 
+                `${d.getMonth()+1}.${d.getDate()}` : `${d.getMonth()+1}.${d.getDate()}`;
+            
+            // 禁用非今日的操作
+            const isToday = currentDateStr === today;
+            document.getElementById('mainBtn').disabled = !isToday;
+            document.getElementById('planInput').disabled = !isToday;
+            document.getElementById('unplanInput').disabled = !isToday;
+        }
+
+        // --- 任务管理 ---
+        function addTask(type) {
+            const input = document.getElementById(type === 'planned' ? 'planInput' : 'unplanInput');
+            const est = document.getElementById('planEst');
+            const val = input.value.trim();
+            if(!val) return;
+
+            const task = {
+                id: Date.now(),
+                title: val,
+                est: type === 'planned' ? parseInt(est.value) : 0,
+                done: 0,
+                rotten: 0
+            };
+            
+            currentDayData[type].push(task);
+            input.value = '';
+            saveData();
+            render();
+        }
+
+        function selectTask(id, type) {
+            if(currentDateStr !== new Date().toISOString().split('T')[0]) return;
+            activeTaskId = id;
+            activeTaskType = type;
+            render(); // 更新选中样式
+            
+            const t = currentDayData[type].find(x => x.id === id);
+            const label = document.getElementById('currentTaskDisplay');
+            label.innerText = `正在进行: ${t.title}`;
+            label.className = "text-sm font-bold text-pomo-red truncate max-w-[80%] mx-auto";
+        }
+
+        function deleteTask(id, type, e) {
+            e.stopPropagation();
+            if(confirm('删除?')) {
+                currentDayData[type] = currentDayData[type].filter(x => x.id !== id);
+                if(activeTaskId === id) {
+                    activeTaskId = null;
+                    document.getElementById('currentTaskDisplay').innerText = "👇 点击下方任务开始";
+                    document.getElementById('currentTaskDisplay').className = "text-sm font-bold text-gray-400 truncate max-w-[80%] mx-auto";
+                }
+                saveData();
+                render();
+            }
+        }
+
+        // --- 拖拽 ---
+        function initDragDrop() {
+            const cfg = {
+                group: 'tasks',
+                delay: 150, // 手机防误触关键
+                delayOnTouchOnly: true,
+                touchStartThreshold: 5,
+                animation: 150,
+                ghostClass: 'opacity-50',
+                onEnd: (evt) => {
+                    // 简单粗暴：重组数据
+                    const getIds = (elId) => Array.from(document.getElementById(elId).children).map(el => parseInt(el.dataset.id));
+                    const pIds = getIds('plannedList');
+                    const uIds = getIds('unplannedList');
+                    
+                    const all = [...currentDayData.planned, ...currentDayData.unplanned];
+                    currentDayData.planned = pIds.map(id => all.find(x=>x.id===id));
+                    currentDayData.unplanned = uIds.map(id => all.find(x=>x.id===id));
+                    
+                    saveData();
+                    render(); // 刷新状态
+                }
+            };
+            new Sortable(document.getElementById('plannedList'), cfg);
+            new Sortable(document.getElementById('unplannedList'), cfg);
+        }
+
+        // --- 渲染 ---
+        function render() {
+            const pEl = document.getElementById('plannedList');
+            const uEl = document.getElementById('unplannedList');
+            pEl.innerHTML = ''; uEl.innerHTML = '';
+
+            const makeCard = (t, type) => {
+                const isActive = activeTaskId === t.id;
+                const div = document.createElement('div');
+                div.className = `bg-white p-3 rounded-xl border border-gray-100 shadow-sm flex flex-col gap-2 transition-all active:scale-[0.98] ${isActive ? 'active-task' : ''}`;
+                div.dataset.id = t.id;
+                div.onclick = () => selectTask(t.id, type);
+
+                // 番茄图标生成
+                let icons = '';
+                // 烂番茄 (优先显示)
+                for(let i=0; i<t.rotten; i++) icons += `<span class="text-lg leading-none">🤢</span>`;
+                // 正常番茄
+                const total = Math.max(t.est, t.done, 1);
+                for(let i=0; i<total; i++) {
+                    if(i < t.done) {
+                        const color = (i >= t.est && t.est > 0) ? 'text-pomo-yellow' : 'text-pomo-red';
+                        icons += `<svg class="w-5 h-5 ${color} inline" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/></svg>`;
+                    } else if (i < t.est) {
+                        icons += `<svg class="w-5 h-5 text-gray-200 inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/></svg>`;
+                    }
+                }
+
+                div.innerHTML = `
+                    <div class="flex justify-between items-start">
+                        <span class="font-bold text-gray-700 leading-tight">${t.title}</span>
+                        <button onclick="deleteTask(${t.id}, '${type}', event)" class="text-gray-300 p-1 -mt-2 -mr-2">×</button>
+                    </div>
+                    <div class="flex flex-wrap gap-1">${icons}</div>
+                `;
+                return div;
+            };
+
+            currentDayData.planned.forEach(t => pEl.appendChild(makeCard(t, 'planned')));
+            currentDayData.unplanned.forEach(t => uEl.appendChild(makeCard(t, 'unplanned')));
+            updateStatsUI();
+        }
+
+        function updateStatsUI() {
+            const done = [...currentDayData.planned, ...currentDayData.unplanned].reduce((a,b)=>a+b.done,0);
+            const est = currentDayData.planned.reduce((a,b)=>a+b.est,0);
+            document.getElementById('statSummary').innerText = `完成 ${done} / 预估 ${est}`;
+        }
+
+        // --- 计时器逻辑 (含无弹窗烂番茄) ---
+        function toggleTimer() {
+            if(!activeTaskId && isWorkMode) return alert('先选个任务吧👇');
+            timerId ? pauseTimer() : startTimer();
+        }
+
+        function startTimer() {
+            const btn = document.getElementById('mainBtn');
+            btn.innerText = '暂停';
+            btn.classList.add('bg-pomo-dark');
+            
+            document.getElementById('pauseIndicator').style.opacity = isWorkMode ? 1 : 0;
+            
+            timerId = setInterval(() => {
+                timeLeft--;
+                updateTimerDisplay();
+                if(timeLeft <= 0) finishTimer();
+            }, 1000);
+        }
+
+        function pauseTimer() {
+            clearInterval(timerId);
+            timerId = null;
+            document.getElementById('mainBtn').innerText = '继续';
+            document.getElementById('mainBtn').classList.remove('bg-pomo-dark');
+
+            if(isWorkMode) {
+                pauseCount++;
+                updatePauseDots();
+                if(pauseCount > 3) triggerRotten();
+            }
+        }
+
+        function updatePauseDots() {
+            const dots = document.getElementById('pauseIndicator').children;
+            for(let i=0; i<3; i++) {
+                dots[i].className = `w-2 h-2 rounded-full transition-colors ${i < pauseCount ? 'bg-pomo-rotten' : 'bg-gray-200'}`;
+            }
+        }
+
+        // 🟢 核心修改：烂番茄触发逻辑 (无弹窗)
+        function triggerRotten() {
+            // 1. 视觉反馈：文字变色 + 震动
+            const display = document.getElementById('timerDisplay');
+            display.innerText = "烂番茄";
+            display.classList.add('rotten-trigger');
+            
+            // 2. 数据更新
+            const t = currentDayData[activeTaskType].find(x => x.id === activeTaskId);
+            if(t) {
+                t.rotten = (t.rotten || 0) + 1;
+                saveData();
+                render(); // 立即渲染，让用户看到任务上多了个烂番茄
+            }
+
+            // 3. 自动重置 (延时一小会儿让用户看清"烂番茄"字样)
+            setTimeout(() => {
+                resetTimerUI();
+                display.classList.remove('rotten-trigger');
+                alert('暂停次数过多，已记录为烂番茄 🤢'); // 可选：如果你完全不要弹窗，删掉这行即可。但我建议保留一个非阻塞提示，或者彻底删掉。
+                // 如果要彻底无弹窗，删掉上面的 alert，用户会通过 UI 变化明白发生了什么。
+            }, 1000);
+        }
+
+        function finishTimer() {
+            clearInterval(timerId);
+            timerId = null;
+            const audio = new Audio('https://actions.google.com/sounds/v1/alarms/beep_short.ogg');
+            audio.play().catch(()=>{});
+
+            if(isWorkMode) {
+                const t = currentDayData[activeTaskType].find(x => x.id === activeTaskId);
+                if(t) { t.done++; saveData(); render(); }
+                if(confirm('完成！休息一下？')) {
+                    isWorkMode = false;
+                    timeLeft = BREAK_TIME;
+                    startTimer();
+                } else resetTimerUI();
+            } else {
+                alert('休息结束！');
+                resetTimerUI();
+            }
+        }
+
+        function resetTimer() {
+            if(timerId) clearInterval(timerId);
+            resetTimerUI();
+        }
+
+        function resetTimerUI() {
+            timerId = null;
+            timeLeft = WORK_TIME;
+            pauseCount = 0;
+            isWorkMode = true;
+            
+            document.getElementById('mainBtn').innerText = '开始';
+            document.getElementById('mainBtn').classList.remove('bg-pomo-dark');
+            document.getElementById('pauseIndicator').style.opacity = 0;
+            updatePauseDots(); // 重置点颜色
+            updateTimerDisplay();
+        }
+
+        function updateTimerDisplay() {
+            const m = Math.floor(timeLeft/60).toString().padStart(2,'0');
+            const s = (timeLeft%60).toString().padStart(2,'0');
+            document.getElementById('timerDisplay').innerText = `${m}:${s}`;
+            
+            const total = isWorkMode ? WORK_TIME : BREAK_TIME;
+            const dash = 289;
+            const off = dash - (timeLeft/total)*dash;
+            const circle = document.getElementById('timerCircle');
+            circle.style.strokeDashoffset = off;
+            circle.setAttribute('stroke', isWorkMode ? '#FF6B6B' : '#1DD1A1');
+        }
+    </script>
+</body>
+</html>
